@@ -8,9 +8,14 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
     
     <script src="https://cdn.tailwindcss.com"></script>
+    
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+    
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <style>
@@ -77,9 +82,14 @@
                             <option value="">Scanning Nodes...</option>
                         </select>
                     </div>
-                    <button onclick="fetchAllTelemetryData()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-5 py-2.5 rounded-xl text-xs font-mono font-bold border border-slate-600 transition-all hover:shadow-md flex items-center">
-                        <i class="fa-solid fa-arrows-rotate mr-2 text-amber-500"></i> REFRESH DATA
-                    </button>
+                    <div class="flex space-x-3">
+                        <button onclick="resetChartZoom()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-4 py-2.5 rounded-xl text-xs font-mono border border-slate-600 transition-all hover:shadow-md flex items-center">
+                            <i class="fa-solid fa-magnifying-glass-minus mr-2"></i> RESET ZOOM
+                        </button>
+                        <button onclick="fetchAllTelemetryData()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-5 py-2.5 rounded-xl text-xs font-mono font-bold border border-slate-600 transition-all hover:shadow-md flex items-center">
+                            <i class="fa-solid fa-arrows-rotate mr-2 text-amber-500"></i> REFRESH DATA
+                        </button>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-4 gap-5">
@@ -108,20 +118,22 @@
                 </div>
 
                 <div class="grid grid-cols-1 gap-6">
-                    <div class="bg-[#1e293b] border border-slate-700/50 p-6 rounded-2xl shadow-sm">
-                        <div class="flex items-center mb-4">
-                            <div class="bg-amber-500/10 p-2 rounded-lg mr-3"><i class="fa-solid fa-temperature-arrow-up text-amber-500"></i></div>
-                            <h3 class="text-sm font-bold text-white tracking-wide">Thermal Output Profile</h3>
+                    <div class="bg-[#1e293b] border border-slate-700/50 p-6 rounded-2xl shadow-sm relative">
+                        <div class="flex items-center mb-4 justify-between">
+                            <div class="flex items-center">
+                                <div class="bg-amber-500/10 p-2 rounded-lg mr-3"><i class="fa-solid fa-temperature-arrow-up text-amber-500"></i></div>
+                                <h3 class="text-sm font-bold text-white tracking-wide">Thermal Output Profile <span class="text-slate-500 font-normal text-xs ml-2">(Scroll to pan, wheel to zoom)</span></h3>
+                            </div>
                         </div>
                         <div class="h-72 relative">
                             <canvas id="tempChart"></canvas>
                         </div>
                     </div>
                     
-                    <div class="bg-[#1e293b] border border-slate-700/50 p-6 rounded-2xl shadow-sm">
+                    <div class="bg-[#1e293b] border border-slate-700/50 p-6 rounded-2xl shadow-sm relative">
                         <div class="flex items-center mb-4">
                             <div class="bg-blue-500/10 p-2 rounded-lg mr-3"><i class="fa-solid fa-tower-cell text-blue-500"></i></div>
-                            <h3 class="text-sm font-bold text-white tracking-wide">Signal Latency vs. Environment</h3>
+                            <h3 class="text-sm font-bold text-white tracking-wide">Signal Latency vs. Environment <span class="text-slate-500 font-normal text-xs ml-2">(Scroll to pan, wheel to zoom)</span></h3>
                         </div>
                         <div class="h-72 relative">
                             <canvas id="latencyChart"></canvas>
@@ -187,7 +199,7 @@
 
         async function fetchAllTelemetryData() {
             try {
-                const response = await fetch(`${SB_URL}/rest/v1/telemetry?order=created_at.desc&limit=400`, {
+                const response = await fetch(`${SB_URL}/rest/v1/telemetry?order=created_at.desc&limit=1000`, {
                     method: 'GET',
                     headers: { 'apikey': SB_KEY, 'Authorization': `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' }
                 });
@@ -223,28 +235,24 @@
 
             if(timelineData.length === 0) return;
 
-            const latest = filtered[0];
+            const latest = filtered[filtered.length - 1]; // latest since we reversed it
+            
             document.getElementById('stat-temp').innerText = (latest.current_temp != null) ? `${Number(latest.current_temp).toFixed(1)}°C` : '--.-°C';
             document.getElementById('stat-gas').innerText = (latest.gas_level != null) ? `${latest.gas_level} ppm` : '--- ppm';
             document.getElementById('stat-latency').innerText = (latest.latency_ms != null) ? `${latest.latency_ms} ms` : '0 ms';
             
-            // --- TIMEZONE / INVALID DATE FIX ---
+            // --- TIMEZONE / INVALID DATE FIX FOR STATUS ---
             let timeString = latest.created_at;
-            
-            // 1. Replace space with 'T' (e.g. 2026-07-06 09:09:50 -> 2026-07-06T09:09:50)
             timeString = timeString.replace(' ', 'T');
-            
-            // 2. Strip shorthand +00 and replace with 'Z' so JS knows it's UTC
             if (timeString.endsWith('+00')) {
                 timeString = timeString.replace('+00', 'Z');
             } else if (!timeString.endsWith('Z') && !timeString.includes('+')) {
-                timeString += 'Z'; // Fallback just in case it comes through as a plain string
+                timeString += 'Z'; 
             }
 
-            // Now the math works flawlessly
             const isOnline = (new Date() - new Date(timeString)) < 5 * 60 * 1000;
-
             const statusEl = document.getElementById('stat-status');
+            
             if (!isOnline) {
                 statusEl.innerHTML = '<i class="fa-solid fa-ban mr-2"></i>OFFLINE';
                 statusEl.className = "text-xl font-bold font-mono text-slate-500 mt-2";
@@ -256,16 +264,53 @@
                 statusEl.className = "text-xl font-bold font-mono text-emerald-400 mt-2";
             }
 
-            let timestamps = timelineData.map(d => {
-                let timeStr = d.device_time || d.created_at || '';
-                return timeStr.includes(',') ? timeStr.split(',')[1].substring(0,5) : new Date(timeStr).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+            // --- MINUTE AVERAGING LOGIC ---
+            const minuteGroups = {};
+            
+            timelineData.forEach(d => {
+                let ts = d.created_at;
+                ts = ts.replace(' ', 'T');
+                if (ts.endsWith('+00')) ts = ts.replace('+00', 'Z');
+                else if (!ts.endsWith('Z') && !ts.includes('+')) ts += 'Z';
+                
+                const dateObj = new Date(ts);
+                const minuteKey = dateObj.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}); // Groups by e.g. "09:12 AM"
+                
+                if (!minuteGroups[minuteKey]) {
+                    minuteGroups[minuteKey] = { temp: [], target: [], latency: [], gas: [] };
+                }
+                if (d.current_temp != null) minuteGroups[minuteKey].temp.push(Number(d.current_temp));
+                if (d.target_temp != null) minuteGroups[minuteKey].target.push(Number(d.target_temp));
+                if (d.latency_ms != null) minuteGroups[minuteKey].latency.push(Number(d.latency_ms));
+                if (d.gas_level != null) minuteGroups[minuteKey].gas.push(Number(d.gas_level));
             });
-            let currentTemps = timelineData.map(d => d.current_temp);
-            let targetTemps = timelineData.map(d => d.target_temp);
-            let latencies = timelineData.map(d => d.latency_ms || 0);
-            let gasLevels = timelineData.map(d => d.gas_level || 0);
 
-            renderCharts(timestamps, currentTemps, targetTemps, latencies, gasLevels);
+            // Extract averaged arrays
+            const labels = Object.keys(minuteGroups);
+            
+            const currentTemps = labels.map(k => {
+                let arr = minuteGroups[k].temp;
+                return arr.length ? (arr.reduce((a,b) => a+b, 0) / arr.length).toFixed(2) : null;
+            });
+            const targetTemps = labels.map(k => {
+                let arr = minuteGroups[k].target;
+                return arr.length ? (arr.reduce((a,b) => a+b, 0) / arr.length).toFixed(2) : null;
+            });
+            const latencies = labels.map(k => {
+                let arr = minuteGroups[k].latency;
+                return arr.length ? Math.round(arr.reduce((a,b) => a+b, 0) / arr.length) : null;
+            });
+            const gasLevels = labels.map(k => {
+                let arr = minuteGroups[k].gas;
+                return arr.length ? Math.round(arr.reduce((a,b) => a+b, 0) / arr.length) : null;
+            });
+
+            renderCharts(labels, currentTemps, targetTemps, latencies, gasLevels);
+        }
+
+        function resetChartZoom() {
+            if (tempChartInstance) tempChartInstance.resetZoom();
+            if (latencyChartInstance) latencyChartInstance.resetZoom();
         }
 
         function renderCharts(labels, currentTemps, targetTemps, latencies, gasLevels) {
@@ -274,6 +319,16 @@
 
             Chart.defaults.color = '#94a3b8';
             Chart.defaults.font.family = "'Inter', sans-serif";
+            
+            // Reusable Zoom Config
+            const zoomOptions = {
+                zoom: {
+                    wheel: { enabled: true, speed: 0.1 },
+                    pinch: { enabled: true },
+                    mode: 'x',
+                },
+                pan: { enabled: true, mode: 'x' }
+            };
 
             if (tempChartInstance) tempChartInstance.destroy();
             const ctxTemp = document.getElementById('tempChart').getContext('2d');
@@ -287,13 +342,16 @@
                 data: {
                     labels: labels,
                     datasets: [
-                        { label: 'Current Temp', data: currentTemps, borderColor: '#f59e0b', backgroundColor: gradientTemp, borderWidth: 3, tension: 0.4, fill: true, pointBackgroundColor: '#0f172a', pointBorderColor: '#f59e0b', pointBorderWidth: 2, pointRadius: 4, pointHoverRadius: 6 },
+                        { label: 'Current Temp (Avg)', data: currentTemps, borderColor: '#f59e0b', backgroundColor: gradientTemp, borderWidth: 3, tension: 0.4, fill: true, pointBackgroundColor: '#0f172a', pointBorderColor: '#f59e0b', pointBorderWidth: 2, pointRadius: 4, pointHoverRadius: 6 },
                         { label: 'Target Threshold', data: targetTemps, borderColor: '#ef4444', borderDash: [6, 6], borderWidth: 2, pointRadius: 0, tension: 0 }
                     ]
                 },
                 options: {
                     responsive: true, maintainAspectRatio: false,
-                    plugins: { tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(15, 23, 42, 0.9)', titleFont: { family: "'JetBrains Mono', monospace" }, padding: 12, cornerRadius: 8, borderColor: '#334155', borderWidth: 1 } },
+                    plugins: { 
+                        zoom: zoomOptions,
+                        tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(15, 23, 42, 0.9)', titleFont: { family: "'JetBrains Mono', monospace" }, padding: 12, cornerRadius: 8, borderColor: '#334155', borderWidth: 1 } 
+                    },
                     scales: { x: { grid: { display: false }, ticks: { font: fontConfig } }, y: { grid: gridConfig, ticks: { font: fontConfig } } }
                 }
             });
@@ -310,13 +368,16 @@
                 data: {
                     labels: labels,
                     datasets: [
-                        { label: 'Latency (ms)', data: latencies, borderColor: '#3b82f6', backgroundColor: gradientLat, borderWidth: 3, yAxisID: 'y-latency', tension: 0.3, fill: true, pointRadius: 0, pointHoverRadius: 5 },
-                        { label: 'Gas Density (ppm)', data: gasLevels, borderColor: '#10b981', borderWidth: 2, yAxisID: 'y-gas', tension: 0.4, pointBackgroundColor: '#10b981', pointRadius: 3 }
+                        { label: 'Latency (Avg ms)', data: latencies, borderColor: '#3b82f6', backgroundColor: gradientLat, borderWidth: 3, yAxisID: 'y-latency', tension: 0.3, fill: true, pointRadius: 0, pointHoverRadius: 5 },
+                        { label: 'Gas Density (Avg ppm)', data: gasLevels, borderColor: '#10b981', borderWidth: 2, yAxisID: 'y-gas', tension: 0.4, pointBackgroundColor: '#10b981', pointRadius: 3 }
                     ]
                 },
                 options: {
                     responsive: true, maintainAspectRatio: false,
-                    plugins: { tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(15, 23, 42, 0.9)' } },
+                    plugins: { 
+                        zoom: zoomOptions,
+                        tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(15, 23, 42, 0.9)' } 
+                    },
                     scales: {
                         x: { grid: { display: false }, ticks: { font: fontConfig } },
                         'y-latency': { type: 'linear', position: 'left', title: { display: true, text: 'Network Speed (ms)', color: '#3b82f6', font: fontConfig }, grid: gridConfig },
@@ -348,24 +409,39 @@
                 latestCartLocations.forEach(loc => {
                     if(!loc.latitude || !loc.longitude) return;
                     
-                    // Leaving this as-is! Differentiates between 'Cart_1' and 'CART_01'
                     const cartKey = (loc.cart_id || 'Unknown_Node').toUpperCase();
-                    const cartName = cartKey;
+                    
+                    // --- MAP OFFLINE BUG FIX ---
+                    // Instead of trusting the DB's loc.is_online, we cross-reference our main dataset!
+                    let mapIsOnline = false;
+                    const matchingTelemetry = allTelemetryData.find(t => (t.cart_id || '').toUpperCase() === cartKey);
+                    
+                    if (matchingTelemetry && matchingTelemetry.created_at) {
+                        let ts = matchingTelemetry.created_at;
+                        ts = ts.replace(' ', 'T');
+                        if (ts.endsWith('+00')) ts = ts.replace('+00', 'Z');
+                        else if (!ts.endsWith('Z') && !ts.includes('+')) ts += 'Z';
+                        
+                        mapIsOnline = (new Date() - new Date(ts)) < 5 * 60 * 1000;
+                    } else {
+                        // Ultimate fallback
+                        mapIsOnline = loc.is_online === true; 
+                    }
                     
                     const popupMarkup = `
                         <div class="p-1" style="font-family: 'Inter', sans-serif;">
-                            <b class="text-amber-600 border-b border-slate-200 pb-1 mb-2 block tracking-wider text-xs">${cartName}</b>
+                            <b class="text-amber-600 border-b border-slate-200 pb-1 mb-2 block tracking-wider text-xs">${cartKey}</b>
                             <div class="text-xs text-slate-700 space-y-1 mt-2">
                                 <div class="flex justify-between w-32"><span>TEMP:</span> <b class="font-mono">${Number(loc.current_temp).toFixed(1)}°C</b></div>
                                 <div class="flex justify-between"><span>GAS:</span> <b class="font-mono">${loc.gas_level} ppm</b></div>
                                 <div class="flex justify-between"><span>STATUS:</span> <b class="font-mono ${loc.is_leak ? 'text-red-600' : 'text-emerald-600'}">${loc.is_leak ? 'CRITICAL' : 'OK'}</b></div>
-                                <div class="flex justify-between"><span>SIGNAL:</span> <b class="font-mono ${loc.is_online ? 'text-emerald-600' : 'text-slate-400'}">${loc.is_online ? 'ONLINE' : 'OFFLINE'}</b></div>
+                                <div class="flex justify-between"><span>SIGNAL:</span> <b class="font-mono ${mapIsOnline ? 'text-emerald-600' : 'text-slate-400'}">${mapIsOnline ? 'ONLINE' : 'OFFLINE'}</b></div>
                             </div>
                         </div>
                     `;
 
-                    const markerColor = loc.is_online ? 'bg-amber-500' : 'bg-slate-500';
-                    const markerShadow = loc.is_online ? 'shadow-[0_0_10px_rgba(245,158,11,0.8)]' : 'shadow-none';
+                    const markerColor = mapIsOnline ? 'bg-amber-500' : 'bg-slate-500';
+                    const markerShadow = mapIsOnline ? 'shadow-[0_0_10px_rgba(245,158,11,0.8)]' : 'shadow-none';
 
                     const fireIcon = L.divIcon({
                         html: `<div class="${markerColor} rounded-full h-4 w-4 border-2 border-white ${markerShadow}"></div>`,
@@ -388,7 +464,8 @@
 
         window.onload = () => {
             fetchAllTelemetryData();
-            setInterval(fetchAllTelemetryData, 10000);
+            // Optional: prevent chart zoom from resetting every 10s by tweaking refresh intervals if needed
+            setInterval(fetchAllTelemetryData, 10000); 
         };
     </script>
 </body>
