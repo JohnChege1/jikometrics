@@ -228,11 +228,20 @@
             document.getElementById('stat-gas').innerText = (latest.gas_level != null) ? `${latest.gas_level} ppm` : '--- ppm';
             document.getElementById('stat-latency').innerText = (latest.latency_ms != null) ? `${latest.latency_ms} ms` : '0 ms';
             
-            // --- TIMEZONE FIX FOR OFFLINE STATUS ---
+            // --- TIMEZONE / INVALID DATE FIX ---
             let timeString = latest.created_at;
-            if (!timeString.endsWith('Z') && !timeString.includes('+')) {
-                timeString += 'Z'; 
+            
+            // 1. Replace space with 'T' (e.g. 2026-07-06 09:09:50 -> 2026-07-06T09:09:50)
+            timeString = timeString.replace(' ', 'T');
+            
+            // 2. Strip shorthand +00 and replace with 'Z' so JS knows it's UTC
+            if (timeString.endsWith('+00')) {
+                timeString = timeString.replace('+00', 'Z');
+            } else if (!timeString.endsWith('Z') && !timeString.includes('+')) {
+                timeString += 'Z'; // Fallback just in case it comes through as a plain string
             }
+
+            // Now the math works flawlessly
             const isOnline = (new Date() - new Date(timeString)) < 5 * 60 * 1000;
 
             const statusEl = document.getElementById('stat-status');
@@ -339,7 +348,7 @@
                 latestCartLocations.forEach(loc => {
                     if(!loc.latitude || !loc.longitude) return;
                     
-                    // --- DUPLICATE DOT FIX ---
+                    // Leaving this as-is! Differentiates between 'Cart_1' and 'CART_01'
                     const cartKey = (loc.cart_id || 'Unknown_Node').toUpperCase();
                     const cartName = cartKey;
                     
